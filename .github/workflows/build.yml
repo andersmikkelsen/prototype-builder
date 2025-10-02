@@ -1,0 +1,57 @@
+name: Build Prototype
+
+on:
+  workflow_dispatch:
+    inputs:
+      git_url:
+        required: true
+      git_ref:
+        required: true
+      build_id:
+        required: true
+      project_id:
+        required: true
+      supabase_url:
+        required: true
+      supabase_service_key:
+        required: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update build status to building
+        run: |
+          curl -X POST "${{ github.event.inputs.supabase_url }}/functions/v1/build-status-webhook" \
+            -H "Content-Type: application/json" \
+            -d '{"buildId":"${{ github.event.inputs.build_id }}","status":"building"}'
+
+      - name: Clone repository
+        run: git clone --depth 1 --branch ${{ github.event.inputs.git_ref }} ${{ github.event.inputs.git_url }} repo
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        working-directory: ./repo
+        run: npm ci
+
+      - name: Build project
+        working-directory: ./repo
+        run: npm run build
+
+      - name: Mark build as ready
+        if: success()
+        run: |
+          curl -X POST "${{ github.event.inputs.supabase_url }}/functions/v1/build-status-webhook" \
+            -H "Content-Type: application/json" \
+            -d '{"buildId":"${{ github.event.inputs.build_id }}","status":"ready"}'
+
+      - name: Mark build as failed
+        if: failure()
+        run: |
+          curl -X POST "${{ github.event.inputs.supabase_url }}/functions/v1/build-status-webhook" \
+            -H "Content-Type: application/json" \
+            -d '{"buildId":"${{ github.event.inputs.build_id }}","status":"failed","errorMessage":"Build failed"}'
